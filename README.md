@@ -77,18 +77,42 @@ cd /opt/vehictory/vehictory_deploy
 ```
 
 Dit script:
-1. Haalt de laatste commits op voor `vehictory_backend` en `vehictory_frontend`
+1. Werkt deze deploy-repo zelf bij. Is daar iets gewijzigd, dan stopt het script
+   en vraagt het je om `./update.sh` nog een keer te draaien.
+2. Haalt de laatste commits op voor `vehictory_backend` en `vehictory_frontend`
    (`git pull --ff-only` op de huidige branch).
-2. Bouwt de Docker-images opnieuw.
-3. Herstart de stack (`docker compose up -d`); de API past bij het opstarten
+3. Bouwt de Docker-images opnieuw.
+4. Maakt een back-up van de database in `backups/`. Mislukt dat, dan stopt het
+   script en blijven de API en frontend op de oude versie draaien.
+5. Herstart de stack (`docker compose up -d`); de API past bij het opstarten
    automatisch eventuele nieuwe EF Core-migraties toe.
-4. Ruimt oude, ongebruikte images op.
-5. Controleert of de API bereikbaar is via `/api/health`.
+6. Ruimt oude, ongebruikte images op.
+7. Controleert of de API bereikbaar is via `/api/health`.
 
 Opties:
 - `./update.sh --no-pull` — bouw/herstart opnieuw zonder eerst te pullen
   (handig als je lokaal net iets hebt aangepast).
+- `./update.sh --no-backup` — sla de back-up over.
 - `./update.sh --logs` — toon na afloop de laatste logregels van alle services.
+
+## Back-up terugzetten
+
+`update.sh` bewaart de laatste 14 back-ups (instelbaar met `BACKUP_KEEP` in
+`.env`). Ze staan op dezelfde server als de database; kopieer ze ook ergens
+anders heen als bescherming tegen een kapotte schijf.
+
+Terugzetten **vervangt de huidige database**:
+
+```bash
+docker compose stop api
+docker compose exec -T postgres sh -c 'dropdb -U "$POSTGRES_USER" --force "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" -T template0 "$POSTGRES_DB"'
+docker compose exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --exit-on-error' < backups/vehictory-<datum>.dump
+docker compose start api
+```
+
+De API past bij het starten weer alle migraties toe. Ga je terug vanwege een
+mislukte migratie, zet dan eerst `vehictory_backend` op de vorige versie en
+bouw met `./update.sh --no-pull --no-backup` in plaats van `docker compose start api`.
 
 ## Database rechtstreeks benaderen
 
